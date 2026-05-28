@@ -147,9 +147,13 @@ app.on('window-all-closed', () => {
 ipcMain.handle('set-unsaved-changes', (_event, unsaved) => {
     hasUnsavedChanges = unsaved;
 });
-
+//updated notes
 ipcMain.handle('get-notes', async () => {
-    return readNotes();
+    return readNotes().filter(note => !note.deletedAt);
+});
+
+ipcMain.handle('get-trash-notes', async () => {
+    return readNotes().filter(note => note.deletedAt);
 });
 
 ipcMain.handle('save-note-json', async (_event, note) => {
@@ -172,15 +176,67 @@ ipcMain.handle('save-note-json', async (_event, note) => {
         return { success: false, error: err.message };
     }
 });
-
+//updated deleted note
 ipcMain.handle('delete-note', async (_event, id) => {
     try {
-        const notes    = readNotes();
-        const filtered = notes.filter(n => n.id !== id);
-        writeNotes(filtered);
+        const notes = readNotes();
+        const now = new Date().toISOString();
+
+        const updated = notes.map(note =>
+            note.id === id
+                ? { ...note, deletedAt: now, updatedAt: now }
+                : note
+        );
+
+        writeNotes(updated);
         return { success: true };
     } catch (err) {
         console.error('[delete-note] FAILED:', err);
+        return { success: false, error: err.message };
+    }
+});
+ipcMain.handle('restore-note', async (_event, id) => {
+    try {
+        const notes = readNotes();
+
+        const updated = notes.map(note => {
+            if (note.id !== id) return note;
+
+            const restoredNote = {
+                ...note,
+                updatedAt: new Date().toISOString()
+            };
+
+            delete restoredNote.deletedAt;
+            return restoredNote;
+        });
+
+        writeNotes(updated);
+        return { success: true };
+    } catch (err) {
+        console.error('[restore-note] FAILED:', err);
+        return { success: false, error: err.message };
+    }
+});
+
+ipcMain.handle('delete-note-forever', async (_event, id) => {
+    try {
+        const notes = readNotes().filter(note => note.id !== id);
+        writeNotes(notes);
+        return { success: true };
+    } catch (err) {
+        console.error('[delete-note-forever] FAILED:', err);
+        return { success: false, error: err.message };
+    }
+});
+
+ipcMain.handle('empty-trash', async () => {
+    try {
+        const notes = readNotes().filter(note => !note.deletedAt);
+        writeNotes(notes);
+        return { success: true };
+    } catch (err) {
+        console.error('[empty-trash] FAILED:', err);
         return { success: false, error: err.message };
     }
 });

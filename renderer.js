@@ -4,7 +4,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     const saveBtn     = document.getElementById('save');
     const saveAsBtn   = document.getElementById('save-as');
     const openFileBtn = document.getElementById('open-file');
+    const deleteCurrentNoteBtn = document.getElementById('delete-current-note');
     const newNoteBtn  = document.getElementById('new-note');
+    const allNotesBtn = document.getElementById('all-notes');
+    const trashNotesBtn = document.getElementById('trash-notes');
+    const emptyTrashBtn = document.getElementById('empty-trash');
     const noteList    = document.getElementById('note-list');
     const statusEl    = document.getElementById('save_status');
     const searchInput = document.getElementById('search');
@@ -46,6 +50,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     let currentNoteId    = null;
     let lastSavedContent = '';
     let debounceTimer    = null;
+    let viewMode = 'notes';
 
     // ── Helpers ────────────────────────────────────────────────────────────────
     function escapeHtml(str) {
@@ -59,22 +64,41 @@ window.addEventListener('DOMContentLoaded', async () => {
     // ── Sidebar ────────────────────────────────────────────────────────────────
     // FIX 1: accept `filter` param with default ''
     // FIX 2: iterate over `filtered`, not `notes`
-    function renderNotesList(filter = '') {
-        noteList.innerHTML = '';
+    //updated part for trash bin
+   function renderNotesList(filter = '') {
+    noteList.innerHTML = '';
 
-        const filtered = filter.trim() === ''
-            ? notes
-            : notes.filter(note =>
-                (note.title || '').toLowerCase().includes(filter.toLowerCase()) ||
-                (note.content || '').toLowerCase().includes(filter.toLowerCase())
-            );
+    const filtered = filter.trim() === ''
+        ? notes
+        : notes.filter(note =>
+            (note.title || '').toLowerCase().includes(filter.toLowerCase()) ||
+            (note.content || '').toLowerCase().includes(filter.toLowerCase())
+        );
 
-        filtered.forEach(note => {
-            const item = document.createElement('div');
-            item.className = 'note-item' + (note.id === currentNoteId ? ' active' : '');
+    filtered.forEach(note => {
+        const item = document.createElement('div');
+        item.className = 'note-item' + (note.id === currentNoteId ? ' active' : '');
 
+        if (viewMode === 'trash') {
             item.innerHTML = `
-                <button class="note-item-delete" data-id="${note.id}">\u00d7</button>
+                <button class="note-item-restore" data-id="${note.id}">Restore</button>
+                <button class="note-item-delete" data-id="${note.id}">×</button>
+                <div class="note-item-title">${escapeHtml(note.title || 'Untitled')}</div>
+                <div class="note-item-date">Deleted ${new Date(note.deletedAt).toLocaleDateString()}</div>
+            `;
+
+            item.querySelector('.note-item-restore').addEventListener('click', async (e) => {
+                e.stopPropagation();
+                await restoreNote(note.id);
+            });
+
+            item.querySelector('.note-item-delete').addEventListener('click', async (e) => {
+                e.stopPropagation();
+                await deleteNoteForever(note.id);
+            });
+        } else {
+            item.innerHTML = `
+                <button class="note-item-delete" data-id="${note.id}">×</button>
                 <div class="note-item-title">${escapeHtml(note.title || 'Untitled')}</div>
                 <div class="note-item-date">${new Date(note.updatedAt).toLocaleDateString()}</div>
             `;
@@ -88,10 +112,11 @@ window.addEventListener('DOMContentLoaded', async () => {
                 e.stopPropagation();
                 await deleteNote(note.id);
             });
+        }
 
-            noteList.appendChild(item);
-        });
-    }
+        noteList.appendChild(item);
+    });
+}
 
     // ── Switch note ────────────────────────────────────────────────────────────
     async function switchNote(id) {
@@ -139,27 +164,43 @@ window.addEventListener('DOMContentLoaded', async () => {
         statusEl.style.color = 'gray';
         statusEl.textContent = `Saved at ${new Date().toLocaleTimeString()}`;
     }
-
+    //updated part//
     // ── Delete ─────────────────────────────────────────────────────────────────
-    async function deleteNote(id) {
-        const result = await window.electronAPI.newNote();
-        if (!result.confirmed) return;
+async function deleteNote(id) {
+    const result = await window.electronAPI.newNote();
+    if (!result.confirmed) return;
 
-        await window.electronAPI.deleteNote(id);
-        notes = notes.filter(n => n.id !== id);
+    await window.electronAPI.deleteNote(id);
+    notes = notes.filter(n => n.id !== id);
 
-        if (currentNoteId === id) {
-            currentNoteId        = null;
-            titleInput.value     = '';
-            textarea.value       = '';
-            lastSavedContent     = '';
-            statusEl.textContent = 'Note deleted.';
-        }
-
-        // FIX 5: pass current search value so active filter is preserved
-        renderNotesList(searchInput.value);
+    if (currentNoteId === id) {
+        currentNoteId        = null;
+        titleInput.value     = '';
+        textarea.value       = '';
+        lastSavedContent     = '';
+        statusEl.textContent = 'Note moved to Trash.';
     }
 
+    renderNotesList(searchInput.value);
+}
+
+async function restoreNote(id) {
+    await window.electronAPI.restoreNote(id);
+
+    notes = await window.electronAPI.getTrashNotes();
+
+    renderNotesList(searchInput.value);
+    statusEl.textContent = 'Note restored.';
+}
+
+async function deleteNoteForever(id) {
+    await window.electronAPI.deleteNoteForever(id);
+
+    notes = notes.filter(note => note.id !== id);
+
+    renderNotesList(searchInput.value);
+    statusEl.textContent = 'Note permanently deleted.';
+}
     // ── Export ─────────────────────────────────────────────────────────────────
     async function exportNote() {
         const title   = titleInput.value.trim() || 'Untitled';
@@ -250,9 +291,19 @@ window.addEventListener('DOMContentLoaded', async () => {
             body: `"${titleInput.value || 'Untitled'}" has been saved.`
         });
     });
-
+ //updated for the trash bin//
     saveAsBtn.addEventListener('click',   exportNote);
     openFileBtn.addEventListener('click', importFile);
+
+    deleteCurrentNoteBtn.addEventListener('click', async () => {
+    if (!currentNoteId) {
+        statusEl.textContent = 'No note selected.';
+        return;
+    }
+
+    await saveCurrentNote();
+    await deleteNote(currentNoteId);
+});
 
     // ── Auto-save on textarea input ────────────────────────────────────────────
     textarea.addEventListener('input', () => {
@@ -273,7 +324,39 @@ window.addEventListener('DOMContentLoaded', async () => {
     searchInput.addEventListener('input', () => {
         renderNotesList(searchInput.value);
     });
+    //---trash bin--//
+    allNotesBtn.addEventListener('click', async () => {
+    viewMode = 'notes';
+    notes = await window.electronAPI.getNotes();
 
+    emptyTrashBtn.hidden = true;
+    titleInput.disabled = false;
+    textarea.disabled = false;
+
+    renderNotesList(searchInput.value);
+});
+
+trashNotesBtn.addEventListener('click', async () => {
+    viewMode = 'trash';
+    notes = await window.electronAPI.getTrashNotes();
+
+    currentNoteId = null;
+    titleInput.value = '';
+    textarea.value = '';
+    titleInput.disabled = true;
+    textarea.disabled = true;
+
+    emptyTrashBtn.hidden = false;
+    renderNotesList(searchInput.value);
+});
+
+emptyTrashBtn.addEventListener('click', async () => {
+    await window.electronAPI.emptyTrash();
+    notes = [];
+
+    renderNotesList(searchInput.value);
+    statusEl.textContent = 'Trash emptied.';
+});
     // ── Menu action listeners ──────────────────────────────────────────────────
     window.electronAPI.onMenuAction('menu-new-note',  () => newNoteBtn.click());
     window.electronAPI.onMenuAction('menu-open-file', () => openFileBtn.click());

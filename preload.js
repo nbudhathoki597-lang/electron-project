@@ -11,5 +11,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onMenuAction:     (channel, callback) => ipcRenderer.on(channel, callback),
     getSettings:      ()   =>              ipcRenderer.invoke('get-settings'),
     saveSettings:     (settings) =>        ipcRenderer.invoke('save-settings', settings),
-    showNotification: (title, body) => ipcRenderer.send('show-notification', { title, body })
+    showNotification: (title, body) => ipcRenderer.send('show-notification', { title, body }),
+    getTrashNotes:     () => ipcRenderer.invoke('get-trash-notes'),
+    restoreNote:       (id) => ipcRenderer.invoke('restore-note', id),
+    deleteNoteForever: (id) => ipcRenderer.invoke('delete-note-forever', id),
+    emptyTrash:        () => ipcRenderer.invoke('empty-trash'),
 });
