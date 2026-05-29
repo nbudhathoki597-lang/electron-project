@@ -264,6 +264,15 @@ async function deleteNoteForever(id) {
             if (!result.confirmed) return;
         }
 
+        // If we're in trash view, switch back to normal notes view first
+        if (viewMode === 'trash') {
+            viewMode = 'notes';
+            emptyTrashBtn.hidden = true;
+            titleInput.disabled = false;
+            textarea.disabled = false;
+            notes = await window.electronAPI.getNotes();
+        }
+
         const newNote = {
             id:        Date.now().toString(),
             title:     'Untitled',
@@ -278,7 +287,6 @@ async function deleteNoteForever(id) {
         titleInput.value     = '';
         textarea.value       = '';
         lastSavedContent     = '';
-        // FIX 6: pass current search value so active filter is preserved
         renderNotesList(searchInput.value);
         titleInput.focus();
         statusEl.textContent = 'New note created.';

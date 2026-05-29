@@ -32,6 +32,7 @@ function readSettings(){
         return {fontSize: 16};
     }
     const raw = fs.readFileSync(settingsFilePath, 'utf-8');
+    return JSON.parse(raw);
 }
 
 function writeSettings(settings){
@@ -284,6 +285,6 @@ ipcMain.handle('get-settings', async () =>{
 ipcMain.handle('save-settings', async(event, settings) => {
     const current = readSettings();
     const update = {...current, ...settings };
-    writeSettings(updated);
+    writeSettings(update);
     return{success: true};
 })
